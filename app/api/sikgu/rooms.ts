@@ -9,8 +9,10 @@ import {
   maxExtensions,
   maxJoinRequestsPerWindow,
   maxOpenRoomsPerHost,
+  maxRoomsCreatedPerDay,
   numberField,
   recentRoomWindowMs,
+  roomCreationWindowMs,
   roomForUser,
   roomId,
   syncRoomTotal,
@@ -65,9 +67,10 @@ export async function createRoom(auth: AuthUser, payload: Payload) {
   }
   const id = roomId();
   const target = Math.min(...apps.map((app) => restaurantMinimums[restaurantId][app]));
-  // The per-host limit lives inside the INSERT so that concurrent requests
-  // cannot all pass a separate COUNT check; the host member row is only
-  // written when the room row was.
+  const creationWindowStart = now - roomCreationWindowMs;
+  // Both per-host limits (concurrent open rooms and 24-hour creation ceiling)
+  // live inside the INSERT so concurrent requests cannot all pass a separate
+  // COUNT check and closing rooms cannot bypass D1 storage bounds.
   const [createdRoom] = await env.DB.batch([
     env.DB.prepare(`
           INSERT INTO rooms (
@@ -78,6 +81,10 @@ export async function createRoom(auth: AuthUser, payload: Payload) {
           WHERE (
             SELECT COUNT(*) FROM rooms
             WHERE host_email = ? AND status = 'open' AND closes_at > ?
+          ) < ?
+          AND (
+            SELECT COUNT(*) FROM rooms
+            WHERE host_email = ? AND created_at > ?
           ) < ?
         `).bind(
       id,
@@ -97,6 +104,9 @@ export async function createRoom(auth: AuthUser, payload: Payload) {
       auth.email,
       now,
       maxOpenRoomsPerHost,
+      auth.email,
+      creationWindowStart,
+      maxRoomsCreatedPerDay,
     ),
     env.DB.prepare(`
           INSERT INTO room_members (
@@ -107,6 +117,18 @@ export async function createRoom(auth: AuthUser, payload: Payload) {
         `).bind(id, auth.email, auth.displayName, token(), now),
   ]);
   if (!createdRoom.meta.changes) {
+    const counts = await withD1ReadRetry(() => env.DB.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM rooms WHERE host_email = ? AND status = 'open' AND closes_at > ?) AS open_count,
+        (SELECT COUNT(*) FROM rooms WHERE host_email = ? AND created_at > ?) AS daily_count
+    `).bind(auth.email, now, auth.email, creationWindowStart).first<{ open_count: number; daily_count: number }>());
+    if (Number(counts?.open_count || 0) < maxOpenRoomsPerHost && Number(counts?.daily_count || 0) >= maxRoomsCreatedPerDay) {
+      return json(
+        { error: `하루에 만들 수 있는 주문방은 ${maxRoomsCreatedPerDay}개까지입니다. 잠시 후 다시 시도해주세요.` },
+        429,
+        { "Retry-After": "3600" },
+      );
+    }
     return json(
       { error: `동시에 운영할 수 있는 주문방은 ${maxOpenRoomsPerHost}개까지입니다.` },
       429,
@@ -117,9 +139,9 @@ export async function createRoom(auth: AuthUser, payload: Payload) {
 }
 
 export async function requestJoin(auth: AuthUser, id: string) {
-  const room = await env.DB.prepare(
+  const room = await withD1ReadRetry(() => env.DB.prepare(
     "SELECT capacity, status, closes_at FROM rooms WHERE id = ?",
-  ).bind(id).first<{ capacity: number; status: string; closes_at: number }>();
+  ).bind(id).first<{ capacity: number; status: string; closes_at: number }>());
   if (!room) return json({ error: "주문방을 찾을 수 없습니다." }, 404);
   if (room.status !== "open" || room.closes_at <= Date.now()) {
     return json({ error: "참여할 수 없는 주문방입니다." }, 409);
@@ -177,9 +199,9 @@ export async function requestJoin(auth: AuthUser, id: string) {
 
 /** The room row every later action checks; the dispatcher answers 404 when it is missing. */
 export function roomForAction(id: string) {
-  return env.DB.prepare(
+  return withD1ReadRetry(() => env.DB.prepare(
     "SELECT host_email, capacity, status, closes_at, extensions FROM rooms WHERE id = ?",
-  ).bind(id).first<RoomSummary>();
+  ).bind(id).first<RoomSummary>());
 }
 
 export async function reviewMember(auth: AuthUser, id: string, room: RoomSummary, payload: Payload) {
@@ -347,7 +369,7 @@ export async function extendRoom(auth: AuthUser, id: string, room: RoomSummary) 
     env.DB.prepare(`
           UPDATE room_invites
           SET expires_at = (SELECT closes_at FROM rooms WHERE id = ?)
-          WHERE room_id = ? AND changes() > 0 AND uses < max_uses
+          WHERE room_id = ? AND changes() > 0 AND uses < max_uses AND expires_at > ${databaseNow}
         `).bind(id, id),
   ]);
   if (!extended.meta.changes) {
@@ -412,7 +434,7 @@ export async function acceptInvite(auth: AuthUser, id: string, payload: Payload)
     return json({ ok: true, roomId: id });
   }
   const now = Date.now();
-  const invite = await env.DB.prepare(`
+  const invite = await withD1ReadRetry(() => env.DB.prepare(`
         SELECT i.room_id, i.max_uses, i.uses, i.expires_at, r.capacity, r.status, r.closes_at
         FROM room_invites i
         JOIN rooms r ON r.id = i.room_id
@@ -425,7 +447,7 @@ export async function acceptInvite(auth: AuthUser, id: string, payload: Payload)
     capacity: number;
     status: string;
     closes_at: number;
-  }>();
+  }>());
   if (!invite || invite.expires_at <= now || invite.uses >= invite.max_uses) {
     return json({ error: "초대 링크가 만료되었거나 사용할 수 없습니다." }, 410);
   }

@@ -211,6 +211,7 @@ export default function Home() {
       )}
       {roomHubId && (
         <RoomHubModal
+          key={roomHubId}
           roomId={roomHubId}
           now={now}
           onClose={() => setRoomHubId(null)}

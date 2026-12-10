@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { json } from "./responses";
-import { acquireRoomMutation, releaseRoomMutation } from "./lock";
+import { acquireRoomMutation, forgetRoomMutation, releaseRoomMutation } from "./lock";
 import {
   contentLength,
   isRealLocalDateTime,
@@ -380,6 +380,7 @@ export async function deleteRoom(request: Request) {
       await deleteReceiptObjectsForRoom(id, room.receipt_key, true);
     } catch (error) {
       console.error("Receipt deletion must succeed before room deletion", error);
+      forgetRoomMutation(mutationToken);
       mutationToken = "";
       return json(
         { error: "영수증 삭제를 완료하지 못했습니다. 2분 후 다시 시도해주세요." },
@@ -409,6 +410,7 @@ export async function deleteRoom(request: Request) {
         // R2 cleanup already ran. Keep the room hidden until a retry can confirm
         // both private object cleanup and the token-guarded database deletion.
         console.error("Deferred claimed room deletion", error);
+        forgetRoomMutation(mutationToken);
         mutationToken = "";
         return json(
           { error: "주문방 삭제를 마무리하지 못했습니다. 2분 후 다시 시도해주세요." },
@@ -417,6 +419,7 @@ export async function deleteRoom(request: Request) {
         );
       }
     }
+    forgetRoomMutation(mutationToken);
     mutationToken = "";
     return json({ ok: true });
   } catch (error) {

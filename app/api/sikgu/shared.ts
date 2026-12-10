@@ -56,6 +56,8 @@ export type Payload = Record<string, unknown>;
 export const maxReceiptBytes = 8 * 1024 * 1024;
 export const maxJsonBytes = 32 * 1024;
 export const maxOpenRoomsPerHost = 5;
+export const maxRoomsCreatedPerDay = 15;
+export const roomCreationWindowMs = 24 * 60 * 60 * 1000;
 export const recentRoomWindowMs = 30 * 24 * 60 * 60 * 1000;
 export const receiptUploadCooldownMs = 30 * 1000;
 export const mutationLockTimeoutMs = 2 * 60 * 1000;
@@ -143,7 +145,8 @@ export async function displayName(user: { email: string; fullName: string | null
   // it is copied into every room, member, and message row the user touches.
   const candidate = cleanText(user.fullName, maxDisplayNameCharacters)
     || cleanText(user.displayName, maxDisplayNameCharacters);
-  if (candidate && !candidate.includes("@") && candidate.toLowerCase() !== user.email.toLowerCase()) {
+  const isReservedPlaceholder = candidate === "사용자" || /^user-[0-9a-f]{6}$/i.test(candidate);
+  if (candidate && !isReservedPlaceholder && !candidate.includes("@") && candidate.toLowerCase() !== user.email.toLowerCase()) {
     return candidate;
   }
   // A keyed hash, not a plain one: an unsalted SHA-256 prefix let anyone with

@@ -1,9 +1,11 @@
-import { capturePendingInvite, clearPendingInvite } from "./invite-continuation.mjs";
+import { capturePendingInvite, clearPendingInvite, resolvePendingInvite } from "./invite-continuation.mjs";
 import { pendingJoinStorageKey } from "./catalog";
 import { apiPost } from "./lib/api";
 import type { AuthUser, Pool } from "./types";
 
-export type PendingInvite = NonNullable<ReturnType<typeof capturePendingInvite>>;
+export type PendingInvite = NonNullable<ReturnType<typeof capturePendingInvite>> & {
+  signInPrompted?: boolean;
+};
 
 /** Captures an invitation from the URL (scrubbing it) or from storage, before any network await. */
 export function captureIncomingInvite(): PendingInvite | null {
@@ -26,6 +28,7 @@ export async function resumeContinuations(
   data: { user: AuthUser | null; rooms: Pool[] },
   {
     invite,
+    clearInvite,
     signIn,
     notify,
     showInvite,
@@ -34,6 +37,7 @@ export async function resumeContinuations(
     loadRooms,
   }: {
     invite: PendingInvite | null;
+    clearInvite?: () => void;
     signIn: () => void;
     notify: (message: string, tone?: "success" | "error" | "info") => void;
     showInvite: (invite: PendingInvite) => void;
@@ -43,8 +47,14 @@ export async function resumeContinuations(
   },
 ) {
   if (invite) {
-    if (!data.user) { signIn(); return; }
-    showInvite(invite);
+    let storage: Storage | null = null;
+    try { storage = window.localStorage; } catch { /* Storage unavailable. */ }
+    resolvePendingInvite(invite, Boolean(data.user), storage, {
+      signIn,
+      clearInvite,
+      notify,
+      showInvite,
+    });
     return;
   }
 

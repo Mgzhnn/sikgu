@@ -47,7 +47,7 @@ export async function GET(request: Request) {
 
     if (action === "receipt") return await readReceipt(url, user);
     if (action === "bootstrap") return await bootstrap(url, user);
-    if (action === "room") return await readRoom(url);
+    if (action === "room") return await readRoom(url, user);
 
     return json({ error: "지원하지 않는 요청입니다." }, 400);
   } catch (error) {

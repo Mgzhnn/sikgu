@@ -18,8 +18,8 @@ import {
 import { isPickupId, isRestaurantId } from "../../sikgu-rules.mjs";
 
 /** GET ?action=room: the private room, its members and the latest chat page for an approved member. */
-export async function readRoom(url: URL) {
-  const auth = await requiredUser();
+export async function readRoom(url: URL, user: AuthUser | null = null) {
+  const auth = user || await requiredUser();
   if (isResponse(auth)) return auth;
   const id = url.searchParams.get("roomId") || "";
   const room = await roomForUser(id, auth.email);
@@ -93,7 +93,7 @@ export async function bootstrap(url: URL, user: AuthUser | null) {
   const mineCursor = cursorWhere(decodeCursor(url.searchParams.get("myRoomsCursor")),"r.created_at","DESC");
   const filters: string[]=[];
   const filterValues: (string | number | null)[]=[];
-  const ids = (key:string, validate:(id:string)=>boolean) => (url.searchParams.get(key)||"").split(",").filter(validate).slice(0,30);
+  const ids = (key:string, validate:(id:string)=>boolean) => [...new Set((url.searchParams.get(key)||"").split(",").filter(validate))].slice(0,30);
   const categoryIds=ids("categoryIds",isRestaurantId);
   if (url.searchParams.has("categoryIds")) {
     filters.push(categoryIds.length ? `r.restaurant_id IN (${categoryIds.map(()=>"?").join(",")})` : "0");

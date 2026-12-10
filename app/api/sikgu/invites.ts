@@ -1,4 +1,5 @@
 import {json, token, databaseNow} from "./responses";
+import {withD1ReadRetry} from "./shared";
 
 /** Called after request authentication/validation; SQL rechecks current host, room and capacity. */
 export async function createRoomInvite({db,id,hostEmail,room,approvedCount}: {
@@ -38,7 +39,7 @@ export async function createRoomInvite({db,id,hostEmail,room,approvedCount}: {
     // At the bounded cap, recover a usable link instead of stranding a
     // host who closed the sheet or lost clipboard access. Only the host
     // reaches this path; tokens never enter the public room response.
-    const existing = await db.prepare(`
+    const existing = await withD1ReadRetry(() => db.prepare(`
       SELECT i.token, MIN(i.expires_at, r.closes_at) AS expiresAt
       FROM room_invites i JOIN rooms r ON r.id = i.room_id
       WHERE i.room_id = ? AND r.host_email = ? AND r.status = 'open'
@@ -46,11 +47,11 @@ export async function createRoomInvite({db,id,hostEmail,room,approvedCount}: {
         AND i.uses < i.max_uses
         AND (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id AND m.status = 'approved') < r.capacity
       ORDER BY i.created_at DESC, i.token DESC LIMIT 1
-    `).bind(id, hostEmail).first<{token: string; expiresAt: number}>();
+    `).bind(id, hostEmail).first<{token: string; expiresAt: number}>());
     if (existing) return json({ ...existing, reused: true });
     return json({ error: "사용 가능한 초대 링크가 없거나 정원이 모두 찼습니다." }, 409);
   }
-  const stored = await db.prepare("SELECT expires_at FROM room_invites WHERE token = ?")
-    .bind(inviteToken).first<{expires_at: number}>();
+  const stored = await withD1ReadRetry(() => db.prepare("SELECT expires_at FROM room_invites WHERE token = ?")
+    .bind(inviteToken).first<{expires_at: number}>());
   return json({ token: inviteToken, expiresAt: Number(stored?.expires_at ?? room.closes_at), reused: false });
 }

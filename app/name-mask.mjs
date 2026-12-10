@@ -23,8 +23,8 @@ export function maskDisplayName(value) {
   if (generatedPlaceholder.test(trimmed)) return trimmed;
   const characters = Array.from(trimmed);
   if (!characters.length) return anonymousPlaceholder;
-  const hasKorean = characters.some((character) => /[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(character));
-  if (hasKorean) {
+  const hasCjk = characters.some((character) => /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(character));
+  if (hasCjk) {
     if (characters.length === 1) return characters[0];
     if (characters.length === 2) return `${characters[0]}*`;
     return `${characters[0]}${"*".repeat(characters.length - 2)}${characters.at(-1)}`;

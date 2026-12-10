@@ -58,6 +58,7 @@ export function useFeed({
   const [filters, setFilters] = useState<PoolFilters>(defaultPoolFilters);
   const [now, setNow] = useState(() => Date.now());
   const loadRoomsRequestRef = useRef(0);
+  const hasBootstrappedRef = useRef(false);
   // Server time minus device time, learned from every feed load, so that a
   // phone whose clock is minutes off still shows the right countdown.
   const clockOffsetRef = useRef(0);
@@ -100,6 +101,7 @@ export function useFeed({
       setMyRooms(previous=>loadedMyHistoryRef.current ? mergeById(previous.filter(r=>r.closesAt>serverNow()-30*86400000),mine) : mine);
       if(!loadedFeedHistoryRef.current)setNextRoomsCursor(data.nextRoomsCursor ?? null);
       if(!loadedMyHistoryRef.current)setNextMyRoomsCursor(data.nextMyRoomsCursor ?? null);
+      hasBootstrappedRef.current = true;
       setBootstrapError("");
       setBootstrapState("ready");
     }
@@ -168,8 +170,13 @@ export function useFeed({
         data = await loadRooms(controller.signal);
       } catch (loadError) {
         if (!active) return;
-        setBootstrapState("error");
-        setBootstrapError(loadError instanceof Error ? loadError.message : "네트워크 연결을 확인해주세요.");
+        const message = loadError instanceof Error ? loadError.message : "네트워크 연결을 확인해주세요.";
+        if (hasBootstrappedRef.current) {
+          notify(message, "error");
+        } else {
+          setBootstrapState("error");
+          setBootstrapError(message);
+        }
         return;
       }
       if (!active) return;
@@ -177,6 +184,7 @@ export function useFeed({
       try {
         await resumeContinuations(data, {
           invite: incomingInviteRef.current,
+          clearInvite: () => { incomingInviteRef.current = null; },
           signIn,
           notify,
           showInvite,

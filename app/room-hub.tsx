@@ -32,7 +32,6 @@ export function RoomHubModal({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [message, setMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
-  const [inviteExpiresAt, setInviteExpiresAt] = useState<number | null>(null);
   const [inviteStatus, setInviteStatus] = useState("");
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [chatStatus, setChatStatus] = useState("");
@@ -218,7 +217,18 @@ export function RoomHubModal({
     setSavingAmount(key);
     setError("");
     try {
-      await post({ action: "set_amount", amount, ...(memberRef ? { memberRef } : {}) });
+      const saved = await post({ action: "set_amount", amount, ...(memberRef ? { memberRef } : {}) }) as {
+        amount?: number | null;
+        total?: number;
+      };
+      if (typeof saved.total === "number") {
+        setRoom((current) => (current ? { ...current, total: saved.total! } : current));
+      }
+      const nextAmount = saved.amount === undefined ? amount : saved.amount;
+      setMembers((current) => current.map((member) => {
+        const isTarget = memberRef ? member.member_ref === memberRef : Boolean(member.mine);
+        return isTarget ? { ...member, amount: nextAmount } : member;
+      }));
       setAmountDrafts((drafts) => { const next = { ...drafts }; delete next[key]; return next; });
       await loadRoom(true);
       onChanged();
@@ -231,10 +241,16 @@ export function RoomHubModal({
 
   const extendRoom = async () => {
     if (busyDeadline) return;
+    const wasClosed = isClosed;
     setBusyDeadline(true);
     setError("");
     try {
       await post({ action: "extend_room" });
+      if (wasClosed) {
+        // Reopening a closed/expired room does not revive old invite links.
+        setInviteLink("");
+        setInviteStatus("");
+      }
       setChatStatus("모집 시간을 15분 연장했어요.");
       await loadRoom(true);
       onChanged();
@@ -251,6 +267,8 @@ export function RoomHubModal({
     setError("");
     try {
       await post({ action: "close_recruitment" });
+      setInviteLink("");
+      setInviteStatus("");
       setChatStatus("모집을 마감했어요. 채팅과 영수증은 그대로 쓸 수 있어요.");
       await loadRoom(true);
       onChanged();
@@ -269,7 +287,6 @@ export function RoomHubModal({
       const data = await post({ action: "create_invite" });
       const link = `${window.location.origin}/?room=${encodeURIComponent(roomId)}&invite=${encodeURIComponent(data.token || "")}`;
       setInviteLink(link);
-      setInviteExpiresAt(data.expiresAt ?? room?.closesAt ?? null);
       try {
         await navigator.clipboard.writeText(link);
         setInviteStatus("초대 링크를 복사했어요.");
@@ -356,6 +373,10 @@ export function RoomHubModal({
         { method: "PUT", headers: { "x-sikgu-request": "1" }, body: form },
       );
       const data = await readJson<object>(response);
+      if (response.status === 401) {
+        redirectToSignIn();
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "주문 정보를 저장하지 못했어요.");
       setEditingOrderInfo(false);
       setReceiptFile(null);
@@ -380,6 +401,10 @@ export function RoomHubModal({
         headers: { "x-sikgu-request": "1" },
       });
       const data = await readJson<object>(response);
+      if (response.status === 401) {
+        redirectToSignIn();
+        return;
+      }
       if (response.status === 404) {
         onDeleted();
         return;
@@ -493,12 +518,12 @@ export function RoomHubModal({
                   </button>
                 )}
               </div>
-              {inviteLink && (
+              {inviteLink && !isClosed && (
                 <div className="invite-success">
                   <span>✓</span>
                   <div>
                     <strong>{inviteStatus || "초대 링크를 만들었어요."}</strong>
-                    <small>{inviteExpiresAt && inviteExpiresAt > now ? `${timeLeft(inviteExpiresAt, now)} · 모집 마감까지 사용할 수 있어요.` : "모집이 마감됐어요."} 정원이 차면 더 일찍 마감돼요.</small>
+                    <small>{room.closesAt > now ? `${timeLeft(room.closesAt, now)} · 모집 마감까지 사용할 수 있어요. 정원이 차면 더 일찍 마감돼요.` : "모집이 마감됐어요."}</small>
                     <label>
                       <span className="sr-only">초대 링크</span>
                       <input value={inviteLink} readOnly onFocus={(event) => event.currentTarget.select()} />

@@ -3869,3 +3869,34 @@ button:disabled { cursor: not-allowed; opacity: 0.56; }
 .privacy-notice ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .privacy-notice li { color: var(--muted); font-size: 12px; line-height: 1.55; }
 .privacy-notice li strong { display: block; color: var(--deep); font-size: 12px; margin-bottom: 2px; }
+
+/* Invite confirmation modal padding and phone font-size safeguard against iOS focus zoom. */
+.invite-confirm-modal {
+  display: grid;
+  gap: 12px;
+  padding: 24px 22px;
+}
+.invite-confirm-modal h2 {
+  margin: 0;
+  color: var(--deep);
+  font-size: 1.125rem;
+  font-weight: 850;
+}
+.invite-confirm-modal p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.invite-confirm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.invite-confirm-actions button {
+  flex: 1;
+  min-height: 44px;
+}
+@media (max-width: 760px) {
+  .amount-editor input { font-size: 16px; }
+}

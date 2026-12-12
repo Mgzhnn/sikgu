@@ -6,7 +6,7 @@ export const appLabels: Record<DeliveryApp, { name: string; membership: string }
   coupang: { name: "쿠팡이츠", membership: "쿠팡 와우" },
 };
 
-export const sampleMenu = (
+const sampleMenu = (
   prefix: string,
   items: [name: string, description: string, price: number][],
 ): Restaurant["menu"] => [
@@ -478,7 +478,7 @@ export const pickupPoints: PickupPoint[] = [
   },
 ];
 
-export const campusMapBounds = pickupPoints.reduce(
+const campusMapBounds = pickupPoints.reduce(
   (bounds, point) => ({
     minLat: Math.min(bounds.minLat, point.lat),
     maxLat: Math.max(bounds.maxLat, point.lat),

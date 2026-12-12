@@ -10,7 +10,7 @@ export const isFull = (pool: Pool) => !pool.isHost && pool.myStatus !== "approve
 
 export const isClosed = (pool: Pool, now: number) => pool.closesAt <= now;
 
-export type JoinStatus = "host" | "approved" | "requested" | "full" | "rejected" | "ready" | "open";
+type JoinStatus = "host" | "approved" | "requested" | "full" | "rejected" | "ready" | "open";
 
 /**
  * The join-action ladder shared by the pool dialog and the campus map, in

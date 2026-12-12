@@ -21,7 +21,7 @@ export const kakaoMapSearchUrl = (restaurant: Restaurant) =>
 
 export const maxReceiptUploadBytes = 8 * 1024 * 1024;
 
-export const canvasBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
+const canvasBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
   new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error("이미지를 처리하지 못했어요."))),

@@ -44,8 +44,8 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
 
-      # Production dependencies must carry no high or critical advisory.
-      # Development-only advisories are reviewed in REPAIRS.md instead.
+      # Production dependencies must carry no high or critical advisory;
+      # inspect full/dev advisories separately with `npm audit --json`.
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 

@@ -1,31 +1,28 @@
 # SIKGU 식구 — 혼자 넘기 어려운 최소 주문금액, 같이.
 
-Group food-delivery coordination for the DGIST campus. Students choose a nearby restaurant and pickup point, gather an order, and coordinate privately before the host orders through Baemin or Coupang Eats.
+Group food-delivery coordination for the DGIST campus. Students choose one of 21 nearby restaurants and 8 pickup points, gather an order, and coordinate privately before the host orders through Baemin or Coupang Eats.
 
 ![SIKGU — DGIST 공동주문](public/og.png)
 
 ## How it works
 
-1. **Open a room:** choose one of 21 restaurants, one of 8 campus pickup points, a server-timed 20 / 30 / 45 minute recruitment period, capacity of 2–8 people, and an optional note (menu, meeting time).
-2. **Gather members:** request approval or accept a host's invitation. Approval, capacity and recruitment deadlines are checked inside the database write. Removed members cannot reuse an invitation to bypass the host's decision. A pending requester can cancel, sees the room under My Rooms, and sees “거절됨” after a rejection (they may ask again). The host can close recruitment early, or extend it by 15 minutes up to twice until 10 minutes after the deadline.
-3. **Pool amounts:** each approved member enters what they will order; the room total is the sum, kept in the same database write as every amount or membership change. The host can enter an amount for a member. Nobody types the pooled total by hand.
-4. **Compare ordering apps:** each app shows its own minimum, remaining amount and estimated delivery fee. Membership benefits apply to that app only. For example, Sinjeon with ₩15,000 pooled meets Baemin's stored minimum, while Coupang still needs ₩3,000, even with Coupang membership. Confirm current prices and benefits in the delivery app before ordering.
-5. **Coordinate privately:** the host records the final paid total and expected arrival and shares a receipt. Approved members use the room chat. Chat, amounts and receipts stay available for 30 days after recruitment closes. Retained rooms and older messages have “load more” controls. A deleted room or a removal closes the room view with a plain message.
+1. **Open a room:** Choose a restaurant, pickup point, server-timed 20 / 30 / 45 minute recruitment period, capacity (2–8), and optional note.
+2. **Gather members:** Request approval or accept a host invite. Approval, capacity, and deadlines are checked atomically inside the database write. Removed members cannot reuse invites; rejected requesters see "거절됨" and may re-request. Hosts can close recruitment early or extend it by 15 minutes up to twice (until 10 minutes past the deadline).
+3. **Pool amounts:** Approved members (or the host for them) enter individual order amounts; the room total is derived inside the same DB write as every amount or membership change.
+4. **Compare ordering apps:** Each delivery app shows its own minimum, remaining amount, and estimated fee (e.g., memberships apply per app only). Confirm live prices and fees inside the delivery app before ordering.
+5. **Coordinate privately:** Approved members use private room chat; the host records paid total, expected arrival, and a PNG receipt. Chat, amounts, and receipts remain accessible for 30 days after recruitment closes (with "load more" pagination), after which physical deletion occurs best-effort on feed traffic (see [RUNBOOK.md](RUNBOOK.md)).
 
-This app coordinates orders; it does not place delivery orders, collect payments or calculate individual settlements.
+SIKGU coordinates orders only; it does not place delivery orders, process payments, or compute individual settlements.
 
-## Invitations, history and privacy
+## Security, invites & privacy
 
-- Invitation expiry is bounded by the room's recruitment deadline. A full room, removal or deletion can make a link unusable sooner. Hosts can recover an existing usable link when the five-link limit is reached, including after a refresh.
-- Invite credentials leave the URL before the initial API request. A pending invitation requires confirmation showing the current account and room, including after sign-in or a failed initial load.
-- Public browsing supports server-side filters and pages of up to 100 rooms. My Rooms uses 50-room pages; chat uses 200-message pages. Equal timestamps use an ID tie-breaker. Polling pauses in hidden tabs, backs off after errors and stops when its component unmounts.
-- Names are masked (김*수, Jonathan S.; accounts without a profile name keep a distinct `User-XXXXXX` label, keyed with a server-held secret so it cannot be computed from an email address) and email addresses are not serialized to other users. Private chat and receipts require current approved membership on every read. Chat writes recheck membership at the SQL boundary, and a room holds at most 2,000 messages and an account can send at most 500 a day. Join requests are limited to ten per user per ten minutes. The profile view carries the privacy notice.
-- Receipts are re-encoded in the browser and validated/sanitized on the server: PNG only, metadata stripped, CRC checked, with size and pixel limits.
-- Access to retained rooms ends 30 days after recruitment closes. Physical deletion is **best-effort**, driven by feed traffic; it can happen later. See [RUNBOOK.md](RUNBOOK.md) for cleanup limits and monitoring.
+- **Invites & navigation:** Invite expiry is bounded by the room deadline; tokens are stripped from the URL before the initial API call. Pending invitations show explicit account + room confirmation before acceptance. Hosts recovering an invite at the 5-link limit reuse an existing active link.
+- **Pagination & polling:** Public rooms page up to 100 (`(closes_at, id)` for deadline/soon-closing sort, `(remaining_amount, id)` for remaining-amount sort, or `(created_at, id)`), My Rooms up to 50 (`(created_at, id)`), and chat up to 200 messages (`(created_at, id)`). Polling pauses in hidden tabs, backs off on errors, and stops on unmount.
+- **Privacy & rate limits:** Display names are masked (`김*수`, `Jonathan S.`, or HMAC `User-XXXXXX` keyed by a server secret in `app_keys`); emails are never serialized to other users. Chat writes re-verify approved membership in SQL and enforce 2,000 messages/room, up to 500 surviving messages per account within a rolling 24 hours across active rooms (deleting a room frees its messages toward that cap), 30/min, and 750 ms cooldown; join requests cap at 10 per user per 10 minutes; hosts cap at 5 open rooms and 15 created rooms per rolling 24 hours. Receipts are client re-encoded and server-validated as sanitized PNGs (metadata stripped, CRC checked, size/pixel limits).
 
-## Development and verification
+## Development & verification
 
-Requires Node.js ≥22.13 to run and ≥22.18 to run the tests (the API harness imports TypeScript directly). Use the versions pinned by `package-lock.json`.
+Requires Node.js >= 22.13 runtime (`>= 22.18` for tests using native TS type-stripping) and versions pinned in `package-lock.json`.
 
 ```bash
 npm ci
@@ -33,74 +30,42 @@ npm run dev -- --host 127.0.0.1 --port 3000
 npm test                    # production build, TypeScript, Node/SQLite tests
 npm run lint
 npx playwright install chromium
-npm run test:browser        # real UI, local synthetic API responses (starts the dev server on port 3000)
-npm audit --omit=dev        # production dependencies: CI fails on high or critical
-npm audit --json            # development entries are reviewed in REPAIRS.md
-npm run probe -- https://<origin>   # identity boundary probe against a deployed origin
+npm run test:browser        # Chromium UI against local synthetic API responses
+npm audit --omit=dev --audit-level=high
+npm audit --json            # full/dev dependency advisory review
+npm run probe -- https://<origin>   # identity boundary probe against deployed origin
 npm run db:generate -- --name descriptive_change
 ```
 
-Local Vite development provides simulated D1 and R2 bindings without a Cloudflare account. The authentication proxy is not simulated by these bindings. Behavioral API tests use request-local synthetic identities and the real SQL against SQLite; browser tests intercept only the local API. Neither proves the production identity boundary or live D1 concurrency.
-
-The latest repair results, before/after reproductions, package audit and deployment limitations are in [REPAIRS.md](REPAIRS.md) and [verification/](verification/). Browser coverage includes the 201st/202nd chat messages, retained history, failed sends, stale search responses, invitation confirmation, Korean IME, focus restoration, and 360px/390px layouts with enlarged text. Physical iOS testing remains outstanding.
+Local Vite binds simulated D1/R2 without emulating the production Sites auth proxy; API and Playwright tests use synthetic local identities and stubbed responses and do not replace live origin probing or physical iOS keyboard/photo-picker verification.
 
 ## Architecture
 
 | Layer | Implementation |
 | --- | --- |
-| UI | React 19, vinext (Next.js on Cloudflare Workers), CSS/Tailwind 4 |
-| Database | D1 / SQLite, Drizzle schema and generated migrations |
-| Files | R2 private receipt objects |
-| Identity | Platform-injected Sign in with ChatGPT headers |
-| Verification | Node/SQLite tests, deterministic scheduler tests, Playwright Chromium |
+| UI | React 19, vinext (Next.js on Cloudflare Workers), Tailwind CSS v4 |
+| Database | D1 / SQLite, Drizzle ORM & generated migrations (`drizzle/`) |
+| Storage | R2 private receipt objects (`UPLOADS`) |
+| Auth | Platform-injected Sign in with ChatGPT proxy headers (`oai-authenticated-user-*`) |
+| Verification | Node/SQLite behavioral suites, timer tests, Playwright Chromium |
 
 ```text
 app/
-  page.tsx                 # Home: composes hooks, views and modals (under 300 lines)
-  hooks/                   # use-feed (pools, cursors, poll, server clock), use-session,
-                           # use-room-actions (join, cancel, create, invite), use-current-pickup
-  views/                   # home, restaurants, profile (with privacy notice), right rail
-  modals/                  # pool, create, campus map, feedback, invite confirmation
-  components/              # brand, header, location picker, pool card, progress, map preview
-  lib/api.ts               # apiGet/apiPost with the same-origin header and 401 → sign-in
-  lib/pool-status.ts       # join-status labels, full/closed checks, merge by id
-  continuations.ts         # pending join and pending invitation resumption after sign-in
-  room-hub.tsx             # private room: members and amounts, deadline actions, chat, receipt
-  room-ui.tsx              # dialog lifecycle, receipt re-encoding, polling adapter, readJson
-  name-mask.mjs            # display-name masking (Korean middle, Latin initials, placeholders)
-  catalog.ts, types.ts      # preserved restaurant/pickup data and shared UI types
-  polling.mjs              # cancellable scheduler shared by feed and room
-  message-history.mjs      # message identity and history merging
-  invite-continuation.mjs   # URL scrubbing and pending invitation validation
-  order-estimates.mjs      # per-app minimum and delivery calculations
-  api/sikgu/
-    route.ts               # dispatcher: parses the action and delegates
-    health.ts              # health probe, cached 30 s per isolate
-    shared.ts              # identity, limits, D1 retry, room serialization
-    feed.ts                # bootstrap feed and private room read
-    rooms.ts               # room creation, membership, amounts, deadline changes
-    chat.ts                # rate-limited message insert
-    receipts.ts            # order-info PUT, room DELETE, receipt GET and R2 cleanup
-    lock.ts                # fenced room mutation token
-    retention.ts           # hourly sweep: expired rooms after 30 days, join-request log after 10 minutes
-    invites.ts             # host-only invite creation and recovery
-    pagination.ts          # bounded cursor validation and ordering
-    responses.ts           # private responses, tokens, SQL clock expression
-  chatgpt-auth.ts           # trusted proxy identity parsing
-  sikgu-rules.mjs           # shared constraints and restaurant minimums
-  receipt-image.mjs         # receipt sanitization
-build/                     # Sites packaging and build-module evidence
-worker/                    # Worker entry and browser security headers
-db/, drizzle/              # schema and generated migration history
-tests/, browser-tests/     # behavioral and supplementary structural checks
+  page.tsx                 # Main workspace shell composing hooks, views, modals
+  hooks/                   # use-feed, use-session, use-room-actions, use-current-pickup
+  views/, modals/, components/
+  lib/                     # api.ts (401 -> sign-in), pool-status.ts
+  room-hub.tsx, room-ui.tsx, catalog.ts, types.ts, continuations.ts, chatgpt-auth.ts
+  *.mjs                    # Shared isomorphic rules: sikgu-rules, receipt-image, name-mask,
+                           # polling, message-history, invite-continuation, order-estimates
+  api/sikgu/               # route.ts dispatcher, health, feed, rooms, chat, receipts,
+                           # invites, pagination, retention, lock, responses, shared
+db/, drizzle/              # Drizzle schema and generated SQLite migrations
+worker/, build/            # Cloudflare Worker entrypoint & Sites packaging Vite plugin
+verification/identity-probe.mjs  # Deployed origin auth-boundary probe
+tests/, browser-tests/     # API/HTML/receipt/migration tests and Playwright spec
 ```
 
-## Hosting and operations
+## Hosting & releases
 
-`.openai/hosting.json` declares `DB` and `UPLOADS`; the Sites platform provides authentication routes and bindings. A GitHub push alone is not evidence of a Sites release.
-
-**Production (2026-10-27):** tag `sites-v30` (`a8ab12f`) is live as Sites version 30 at `https://sikgu-dgist.ugrp44group.chatgpt.site`, deployed through the Sites release merge `853607a` (same files). No migrations. Health reports `database: "ok"` and `storage: "ok"`, responses carry `Strict-Transport-Security`, and the scripted identity probe passed all three checks (`verification/identity-probe-2026-10-27.log`). The two-account smoke test, including member amounts, passed. Other origins (preview, `workers.dev`) could not be verified. Previous: `sites-v29` (`db0861a`) as version 29 on 2026-10-24, `sites-v28` (`674d757`) as version 28 on 2026-10-06, and `sites-v26` (`1ea9eae`) as version 26 on 2026-10-05. Each release is recorded in [RELEASE.md](RELEASE.md); see [COMPLETION.md](COMPLETION.md) for the owner steps that remain before `v1.0.0`.
-
-**Before each release:** re-run the identity probe, confirm no alternate origin bypasses Sites, check migrations through the Sites Database view, and verify receipt storage. The health endpoint checks database and receipt-storage connectivity, not end-to-end readiness. Work found after the completion plan was closed is tracked in [BACKLOG.md](BACKLOG.md).
-
-[RUNBOOK.md](RUNBOOK.md) covers release, rollback, catalog updates and cleanup; [RELEASE.md](RELEASE.md) is the step-by-step release checklist, the `sites-v<N>` tag scheme and the map of pre-rewrite commit hashes. [REPAIRS.md](REPAIRS.md) is the repair record, closed on 2026-10-06; [COMPLETION.md](COMPLETION.md) is the fixed completion plan with its remaining owner steps; [AUDIT.md](AUDIT.md) preserves the earlier audit as history rather than certifying the present deployment.
+`.openai/hosting.json` binds `DB` and `UPLOADS`. **Latest deployed release:** `sites-v30` (`a8ab12f`, Sites release merge `853607a`) on 2026-10-27 at `https://sikgu-dgist.ugrp44group.chatgpt.site`. A GitHub push does not deploy to Sites; see [RUNBOOK.md](RUNBOOK.md) for operations/monitoring/rollback and [RELEASE.md](RELEASE.md) for the release checklist and tag history.

@@ -15,7 +15,7 @@ export type AuthUser = {
   displayName: string;
 };
 
-export type UploadObject = {
+type UploadObject = {
   body: ReadableStream<Uint8Array>;
   httpMetadata?: {
     contentType?: string;

@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 
-export type ChatGPTUser = {
+type ChatGPTUser = {
   displayName: string;
   email: string;
   fullName: string | null;

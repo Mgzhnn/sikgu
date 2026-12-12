@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AuthUser } from "../types";
 import { redirectToSignIn } from "../room-ui";
 
-export type ToastTone = "success" | "error" | "info";
+type ToastTone = "success" | "error" | "info";
 
 /** Who is signed in, whether the first feed load has settled, and the toast. */
 export function useSession() {
